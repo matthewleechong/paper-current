@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Paper Current — Toronto Gutter Racing</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #131d29;
+        color: #eef3f8;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        user-select: none;
+      }
+
+      #canvas-container {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* ---------------- RACE HUD ---------------- */
+      #hud-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        opacity: 0;
+        transition: opacity 220ms ease;
+      }
+
+      .hud-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 14px;
+      }
+
+      .hud-row.bottom {
+        align-items: flex-end;
+      }
+
+      .hud-panel {
+        background: rgba(12, 19, 28, 0.72);
+        border: 1px solid rgba(190, 214, 240, 0.2);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border-radius: 10px;
+        padding: 10px 14px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+      }
+
+      .rank-row {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+
+      .hud-rank {
+        font-size: 28px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #ffd166;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .hud-timer {
+        font-variant-numeric: tabular-nums;
+        font-size: 22px;
+        font-weight: 700;
+        color: #f6f9fc;
+      }
+
+      .hud-subtitle {
+        font-size: 11px;
+        color: rgba(214, 230, 248, 0.72);
+        margin-top: 2px;
+      }
+
+      .callout-pill {
+        align-self: center;
+        padding: 7px 18px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        background: rgba(15, 22, 31, 0.85);
+        border: 1px solid rgba(156, 230, 255, 0.45);
+        color: #d8f3ff;
+        opacity: 0;
+        transform: translateY(-6px);
+        transition: opacity 150ms ease, transform 150ms ease;
+        white-space: nowrap;
+      }
+
+      .callout-pill.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .callout-pill.warn {
+        border-color: #ffb703;
+        color: #ffe08a;
+        background: rgba(64, 40, 8, 0.86);
+      }
+
+      .callout-pill.danger {
+        border-color: #ff595e;
+        color: #ffd0d2;
+        background: rgba(74, 14, 18, 0.9);
+      }
+
+      .callout-pill.soap {
+        border-color: #62f2ff;
+        color: #c8fbff;
+        background: rgba(12, 54, 74, 0.86);
+      }
+
+      .callout-pill.draft {
+        border-color: #9ce6ff;
+        color: #ffffff;
+        background: rgba(18, 58, 92, 0.88);
+      }
+
+      .callout-pill.dry {
+        border-color: #ff9f1c;
+        color: #ffe5b8;
+        background: rgba(68, 42, 12, 0.86);
+      }
+
+      .progress-panel {
+        min-width: 245px;
+      }
+
+      .progress-header {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: rgba(232, 240, 249, 0.9);
+        margin-bottom: 7px;
+      }
+
+      .progress-track {
+        position: relative;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #4db4ff, #9ce6ff);
+        border-radius: 999px;
+      }
+
+      .progress-dots {
+        position: absolute;
+        inset: 0;
+      }
+
+      .progress-dot {
+        position: absolute;
+        top: 50%;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        opacity: 0.9;
+      }
+
+      .progress-dot.player {
+        width: 11px;
+        height: 11px;
+        border: 2px solid #0d1622;
+        box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
+        z-index: 2;
+      }
+
+      .fps-badge {
+        margin-top: 6px;
+        text-align: right;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: rgba(190, 214, 240, 0.72);
+      }
+
+      .controls-panel {
+        font-size: 11.5px;
+        line-height: 1.55;
+        color: rgba(232, 240, 249, 0.86);
+      }
+
+      .boat-badge {
+        font-size: 12px;
+        font-weight: 700;
+        color: #9ce6ff;
+        margin-bottom: 3px;
+      }
+
+      kbd {
+        display: inline-block;
+        padding: 1px 5px;
+        margin: 0 1px;
+        font-size: 10.5px;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        color: #f6f9fc;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 4px;
+      }
+
+      .gauges-panel {
+        min-width: 265px;
+        text-align: right;
+      }
+
+      .speed-value {
+        font-variant-numeric: tabular-nums;
+        font-size: 32px;
+        font-weight: 800;
+        line-height: 1;
+        color: #f6f9fc;
+      }
+
+      .speed-unit {
+        font-size: 12px;
+        font-weight: 600;
+        color: #9ac5f0;
+        margin-left: 4px;
+      }
+
+      .speed-sub {
+        font-size: 11px;
+        color: rgba(226, 236, 248, 0.72);
+        margin-top: 2px;
+        margin-bottom: 8px;
+      }
+
+      .meter-row {
+        margin-bottom: 6px;
+        text-align: left;
+      }
+
+      .meter-label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        color: rgba(214, 230, 248, 0.78);
+        margin-bottom: 3px;
+      }
+
+      .meter-track {
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .meter-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        transition: width 60ms linear;
+      }
+
+      .meter-fill.sog {
+        background: linear-gradient(90deg, #6cc6ff, #f4a261);
+      }
+
+      .meter-fill.sog.critical {
+        background: linear-gradient(90deg, #ff7b54, #ff3b3b);
+      }
+
+      .meter-fill.soap {
+        background: linear-gradient(90deg, #62f2ff, #ff82eb, #9cffd2);
+      }
+
+      .meter-fill.draft {
+        background: linear-gradient(90deg, #3a86ff, #9ce6ff);
+      }
+
+      .channel-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: 9.5px;
+        letter-spacing: 0.06em;
+        font-weight: 700;
+        color: rgba(208, 224, 242, 0.72);
+        margin-top: 6px;
+        margin-bottom: 3px;
+      }
+
+      .channel-bar {
+        position: relative;
+        height: 12px;
+        border-radius: 6px;
+        background: linear-gradient(
+          90deg,
+          rgba(120, 145, 170, 0.45) 0%,
+          rgba(42, 148, 224, 0.58) 22%,
+          rgba(60, 186, 255, 0.85) 33%,
+          rgba(42, 148, 224, 0.52) 48%,
+          rgba(80, 118, 152, 0.28) 82%,
+          rgba(130, 134, 140, 0.35) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+
+      .channel-sweetspot {
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        left: 22%;
+        width: 22%;
+        border: 1px dashed rgba(190, 240, 255, 0.72);
+        border-radius: 4px;
+      }
+
+      .channel-rival {
+        position: absolute;
+        top: 50%;
+        width: 6px;
+        height: 10px;
+        transform: translate(-50%, -50%);
+        border-radius: 2px;
+        opacity: 0.88;
+      }
+
+      .channel-marker {
+        position: absolute;
+        top: 50%;
+        left: 32%;
+        width: 10px;
+        height: 16px;
+        transform: translate(-50%, -50%);
+        background: #fff9ee;
+        border: 2px solid #162230;
+        border-radius: 3px;
+        box-shadow: 0 0 8px rgba(156, 230, 255, 0.9);
+        z-index: 2;
+      }
+
+      .curb-bump-flash {
+        position: fixed;
+        inset: 0;
+        border-left: 10px solid rgba(255, 158, 96, 0.85);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .collision-flash {
+        position: fixed;
+        inset: 0;
+        box-shadow: inset 0 0 42px rgba(255, 108, 108, 0.85);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      /* ---------------- COUNTDOWN ---------------- */
+      #countdown-banner {
+        position: fixed;
+        top: 42%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(0.85);
+        font-size: 76px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #ffffff;
+        text-shadow: 0 6px 28px rgba(0, 0, 0, 0.7), 0 0 24px rgba(114, 212, 255, 0.7);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease, transform 160ms ease;
+      }
+
+      #countdown-banner.visible {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+
+      /* ---------------- PRE-RACE BOAT SELECT MENU ---------------- */
+      #menu-overlay {
+        position: fixed;
+        inset: 0;
+        display: none;
+        justify-content: space-between;
+        align-items: stretch;
+        padding: 20px 24px;
+        pointer-events: none;
+      }
+
+      #menu-overlay.visible {
+        display: flex;
+      }
+
+      .menu-card {
+        pointer-events: auto;
+        width: 345px;
+        max-height: calc(100vh - 40px);
+        overflow-y: auto;
+        background: rgba(11, 18, 27, 0.8);
+        border: 1px solid rgba(182, 214, 245, 0.22);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+      }
+
+      .brand-kicker {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #7ccdff;
+      }
+
+      .brand-title {
+        font-size: 26px;
+        font-weight: 900;
+        margin: 2px 0 4px;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-sub {
+        font-size: 12px;
+        color: rgba(214, 230, 248, 0.72);
+        margin-bottom: 14px;
+      }
+
+      .section-heading {
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: rgba(180, 210, 240, 0.75);
+        margin: 12px 0 7px;
+      }
+
+      .preset-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+      }
+
+      .preset-card {
+        all: unset;
+        cursor: pointer;
+        padding: 8px 9px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+
+      .preset-card:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      .preset-card.active {
+        background: rgba(77, 180, 255, 0.18);
+        border-color: #7ccdff;
+      }
+
+      .preset-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 3px;
+      }
+
+      .preset-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .preset-name {
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #f6f9fc;
+      }
+
+      .preset-tagline {
+        font-size: 10px;
+        line-height: 1.3;
+        color: rgba(220, 232, 248, 0.72);
+        margin-bottom: 3px;
+      }
+
+      .preset-line {
+        font-size: 9.5px;
+        color: #9ce6ff;
+        font-weight: 600;
+      }
+
+      .stock-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .stock-pill {
+        all: unset;
+        cursor: pointer;
+        padding: 5px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #dce9f7;
+      }
+
+      .stock-pill.active {
+        background: rgba(255, 209, 102, 0.22);
+        border-color: #ffd166;
+        color: #fff3cf;
+      }
+
+      .stock-desc {
+        margin-top: 6px;
+        font-size: 11px;
+        line-height: 1.35;
+        color: rgba(220, 232, 248, 0.78);
+      }
+
+      .slider-row {
+        display: grid;
+        grid-template-columns: 98px 1fr;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        margin-bottom: 6px;
+      }
+
+      .slider-row input[type='range'] {
+        width: 100%;
+        accent-color: #6cc6ff;
+      }
+
+      .stat-row {
+        display: grid;
+        grid-template-columns: 78px 1fr 26px;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        margin-bottom: 6px;
+      }
+
+      .stat-bar-bg {
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .stat-bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #4db4ff, #9ce6ff);
+        transition: width 120ms ease;
+      }
+
+      .stat-val {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+        color: #dbeeff;
+      }
+
+      .btn-primary {
+        width: 100%;
+        margin-top: 12px;
+        padding: 12px 16px;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        font-size: 13.5px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #0b1522;
+        background: linear-gradient(90deg, #6cc6ff, #ffd166);
+        box-shadow: 0 8px 24px rgba(77, 180, 255, 0.35);
+      }
+
+      .btn-primary:hover {
+        filter: brightness(1.06);
+      }
+
+      .btn-secondary {
+        padding: 10px 16px;
+        border-radius: 9px;
+        border: 1px solid rgba(190, 214, 240, 0.3);
+        background: rgba(255, 255, 255, 0.08);
+        color: #eef5fc;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* ---------------- RESULTS OVERLAY ---------------- */
+      #results-overlay {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(9, 14, 22, 0.58);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        z-index: 20;
+      }
+
+      #results-overlay.visible {
+        display: flex;
+      }
+
+      .results-card {
+        width: min(620px, 92vw);
+        background: rgba(13, 21, 31, 0.92);
+        border: 1px solid rgba(156, 230, 255, 0.4);
+        border-radius: 16px;
+        padding: 24px 28px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+        text-align: center;
+      }
+
+      .results-rank {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #ffd166;
+      }
+
+      .results-time {
+        font-size: 46px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+        margin: 4px 0;
+      }
+
+      .results-best {
+        font-size: 12.5px;
+        color: #9ce6ff;
+        margin-bottom: 16px;
+      }
+
+      .results-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+        text-align: left;
+        margin-bottom: 18px;
+      }
+
+      .results-table th {
+        font-size: 10.5px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(190, 214, 240, 0.65);
+        padding: 6px 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      }
+
+      .results-table td {
+        padding: 7px 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      }
+
+      .results-table tr.player-row {
+        background: rgba(77, 180, 255, 0.2);
+        font-weight: 700;
+      }
+
+      .results-table .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .results-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+      }
+
+      .results-actions .btn-primary {
+        width: auto;
+        margin-top: 0;
+        padding: 10px 22px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-container"></div>
+    <div id="curb-flash" class="curb-bump-flash"></div>
+    <div id="collision-flash" class="collision-flash"></div>
+    <div id="countdown-banner">3</div>
+
+    <!-- PRE-RACE ORIGAMI BOAT SELECTOR -->
+    <div id="menu-overlay" class="visible">
+      <div class="menu-card">
+        <div class="brand-kicker">Toronto Gutter Racing</div>
+        <div class="brand-title">Paper Current</div>
+        <div class="brand-sub">Queen St. Downpour · 440 m · 6-Boat Heat</div>
+
+        <div class="section-heading">1. Origami Archetype</div>
+        <div id="preset-grid" class="preset-grid"></div>
+
+        <div class="section-heading">2. Toronto Paper Stock</div>
+        <div id="stock-list" class="stock-list"></div>
+        <div id="stock-desc" class="stock-desc"></div>
+      </div>
+
+      <div class="menu-card" style="width: 300px; align-self: flex-end">
+        <div class="section-heading" style="margin-top: 0">3. Quick Crease Tuning</div>
+        <div class="slider-row">
+          <label for="fold-bow">Bow Pointiness</label>
+          <input id="fold-bow" type="range" min="0" max="1" step="0.02" />
+        </div>
+        <div class="slider-row">
+          <label for="fold-beam">Hull Beam</label>
+          <input id="fold-beam" type="range" min="0" max="1" step="0.02" />
+        </div>
+        <div class="slider-row">
+          <label for="fold-wall">Gunwale Height</label>
+          <input id="fold-wall" type="range" min="0" max="1" step="0.02" />
+        </div>
+        <div class="slider-row">
+          <label for="fold-sail">Dorsal Sail</label>
+          <input id="fold-sail" type="range" min="0" max="1" step="0.02" />
+        </div>
+
+        <div class="section-heading">Geometry-Derived Stats</div>
+        <div class="stat-row">
+          <span>Clean Speed</span>
+          <div class="stat-bar-bg"><div id="stat-bar-speed" class="stat-bar-fill"></div></div>
+          <span id="stat-val-speed" class="stat-val">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Debris Plow</span>
+          <div class="stat-bar-bg"><div id="stat-bar-plow" class="stat-bar-fill"></div></div>
+          <span id="stat-val-plow" class="stat-val">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Stability</span>
+          <div class="stat-bar-bg"><div id="stat-bar-stability" class="stat-bar-fill"></div></div>
+          <span id="stat-val-stability" class="stat-val">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Dryness</span>
+          <div class="stat-bar-bg"><div id="stat-bar-dryness" class="stat-bar-fill"></div></div>
+          <span id="stat-val-dryness" class="stat-val">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Sail / Glide</span>
+          <div class="stat-bar-bg"><div id="stat-bar-glide" class="stat-bar-fill"></div></div>
+          <span id="stat-val-glide" class="stat-val">0</span>
+        </div>
+        <div class="stat-row">
+          <span>Soap / Jet</span>
+          <div class="stat-bar-bg"><div id="stat-bar-surge" class="stat-bar-fill"></div></div>
+          <span id="stat-val-surge" class="stat-val">0</span>
+        </div>
+
+        <button id="btn-start-race" class="btn-primary" type="button">Start 6-Boat Heat</button>
+      </div>
+    </div>
+
+    <!-- LIVE RACE HUD -->
+    <div id="hud-overlay">
+      <div class="hud-row">
+        <div class="hud-panel">
+          <div class="rank-row">
+            <div id="hud-rank" class="hud-rank">1ST / 6</div>
+            <div id="hud-timer" class="hud-timer">00:00.00</div>
+          </div>
+          <div id="hud-sector" class="hud-subtitle">S1 · Spadina Crossing Chutes</div>
+        </div>
+
+        <div id="hud-callout" class="callout-pill">READY</div>
+
+        <div class="hud-panel progress-panel">
+          <div class="progress-header">
+            <span id="hud-distance">0 m / 440 m</span>
+            <span id="hud-percent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="hud-progress-fill" class="progress-fill"></div>
+            <div id="hud-progress-dots" class="progress-dots"></div>
+          </div>
+          <div id="hud-fps" class="fps-badge">-- FPS</div>
+        </div>
+      </div>
+
+      <div class="hud-row bottom">
+        <div class="hud-panel controls-panel">
+          <div id="hud-boat-badge" class="boat-badge">Needle Racer · Receipt</div>
+          <div><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> Carve · <kbd>W</kbd><kbd>S</kbd> Trim</div>
+          <div><kbd>SPACE</kbd> Soap Boost · <kbd>R</kbd> Restart · <kbd>ESC</kbd> Boat Select</div>
+        </div>
+
+        <div class="hud-panel gauges-panel">
+          <div>
+            <span id="hud-speed-ms" class="speed-value">0.0</span><span class="speed-unit">m/s</span>
+          </div>
+          <div id="hud-speed-kmh" class="speed-sub">0.0 km/h · Fast Chute</div>
+
+          <div class="meter-row">
+            <div class="meter-label"><span>SOGGINESS</span><span id="hud-sog-pct">0%</span></div>
+            <div class="meter-track"><div id="hud-sog-fill" class="meter-fill sog"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-label"><span>SOAP BOOST</span><span id="hud-soap-pct">25%</span></div>
+            <div class="meter-track"><div id="hud-soap-fill" class="meter-fill soap"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-label"><span>SLIPSTREAM</span><span id="hud-draft-label">0%</span></div>
+            <div class="meter-track"><div id="hud-draft-fill" class="meter-fill draft"></div></div>
+          </div>
+
+          <div class="channel-labels">
+            <span>CURB</span>
+            <span>CHUTE</span>
+            <span>CROWN</span>
+          </div>
+          <div class="channel-bar">
+            <div class="channel-sweetspot" title="Fast deep gutter chute"></div>
+            <div id="hud-channel-rivals"></div>
+            <div id="hud-channel-marker" class="channel-marker"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RACE RESULTS SCREEN -->
+    <div id="results-overlay">
+      <div class="results-card">
+        <div id="results-rank" class="results-rank">1ST PLACE VICTORY!</div>
+        <div id="results-time" class="results-time">00:00.00</div>
+        <div id="results-best" class="results-best">Personal Best: --</div>
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Pos</th>
+              <th>Racer</th>
+              <th>Archetype</th>
+              <th>Stock</th>
+              <th class="num">Time / Gap</th>
+            </tr>
+          </thead>
+          <tbody id="results-table-body"></tbody>
+        </table>
+        <div class="results-actions">
+          <button id="btn-race-again" class="btn-primary" type="button">Race Again (R)</button>
+          <button id="btn-back-menu" class="btn-secondary" type="button">Select Boat (ESC)</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
